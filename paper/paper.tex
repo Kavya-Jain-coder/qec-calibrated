@@ -1,0 +1,265 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xcolor}
+\usepackage{caption}
+\captionsetup{font=small,labelfont=bf}
+\graphicspath{{../results/}}
+
+\title{\textbf{Stale Priors: How Day-to-Day Calibration Drift\\ Degrades Surface-Code Decoding\\ on IBM Heron Processors}}
+\author{Kavya Jain\\ \small Rishihood University\\ \small\url{https://github.com/Kavya-Jain-coder/qec-calibrated}}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Matching decoders for the surface code perform best when their priors match the device noise, and
+those priors are commonly taken from the device calibration. Calibrations drift, however, and
+how fast a calibration-derived decoder goes stale has not, to our knowledge, been quantified on
+real calibration histories. We build circuit-level noise models of rotated surface-code memories
+from 83--85 daily calibration snapshots of three 156-qubit IBM Heron processors, and compare
+minimum-weight perfect-matching decoders whose priors come from the same day, from a snapshot
+$k$ days old, from an average of the preceding seven days, or from uniform median rates. Over
+328 test days per configuration, uniform priors raise the logical error rate by $14\%$, $24\%$
+and $41\%$ at distances 3, 5 and 7, and reduce the error-suppression factor $\Lambda_{5/7}$ from
+$2.39$ to $2.11$. Priors from a one-day-old snapshot already cost $9$--$27\%$, with little
+further loss between 7 and 30 days. Two thirds of this one-day penalty comes from readout-error
+drift, driven by transient readout degradations that affect up to $48\%$ of the qubits of one
+device within three months. If part of the day-to-day variation is estimation noise in the
+calibration itself, the one-day penalty at $d=7$ falls to $11\%$ while the uniform-prior penalty
+stays at $30\%$. Averaging the previous seven days never hurts and helps most on the
+outlier-prone device. These results argue for refreshing readout priors daily.
+\end{abstract}
+
+\section{Introduction}
+Surface-code experiments now operate below threshold~\cite{google2023,google2025}, and the
+logical error rate depends not only on the hardware but also on how well the decoder's priors
+describe it. Calibrating priors improves the error-suppression factor, with gains that grow with
+code distance~\cite{hockings2025,sivak2024}. On IBM hardware, decoders for surface-code memories
+are built from the calibration data current at execution time~\cite{vezvaee2025}.
+
+Device calibrations are snapshots of a drifting system. Superconducting qubits show
+fluctuating relaxation times~\cite{klimov2018}, and syndrome statistics on IBM hardware drift
+between acquisition windows~\cite{drift2026}. This raises a practical question that the
+works above leave open: \emph{if the decoder's priors come from a calibration that is $k$ days
+old, how much logical performance is lost, and which drifting parameters are responsible?}
+
+We answer this with three months of daily calibration history from three IBM Heron processors.
+The contributions are: (i)~a characterisation of day-to-day drift and transient readout
+degradations on these devices; (ii)~the logical-error penalty of stale, averaged and uniform
+priors as a function of calibration age and code distance; (iii)~an ablation that attributes the
+penalty to readout, two-qubit-gate, coherence and single-qubit-gate drift; and (iv)~a robustness
+check against the possibility that day-to-day changes are partly calibration estimation noise.
+
+\section{Related work}
+Sivak \emph{et al.}~\cite{sivak2024} optimise decoder priors on syndrome data and report a $48\%$
+logical-error reduction over an uninformative prior; Remm \emph{et al.}~\cite{remm2025} estimate
+priors from syndrome correlations, arguing that the error model is ideally calibrated using the same
+circuit as the error-correction experiment.
+Hockings \emph{et al.}~\cite{hockings2025} show that noise-aware priors increase the suppression
+factor, with gains growing with distance, using synthetic noise. DGR~\cite{dgr2023} re-weights
+the decoding graph online under drifted noise, evaluated with synthetic mismatch. Recent work
+uses drift on IBM hardware to flag unreliable decoding outcomes~\cite{drift2026}, and
+heavy-hex surface-code experiments decode with priors obtained from the calibration data of each
+qubit and qubit pair~\cite{vezvaee2025}. Non-uniform noise and its effect on matching have been studied
+in~\cite{niid2022,recursive2022}. None of these measures the penalty of decoding with
+calibration-derived priors as a function of calibration age on real calibration histories,
+which is the question addressed here. That calibrated priors outperform uniform ones is not
+new; we report it as the reference point for staleness.
+
+\section{Methods}
+\paragraph{Calibration data.} For \texttt{ibm\_marrakesh}, \texttt{ibm\_fez} and
+\texttt{ibm\_kingston} (156-qubit Heron r2) we retrieved the daily calibration snapshots of the
+preceding 90 days through the IBM Quantum API (83, 85 and 83 distinct snapshots, September to
+December 2026). Each gives per-qubit $T_1$, $T_2$, readout and initialisation errors, per-qubit
+$\sqrt{X}$ error and per-coupler CZ error, and gate and readout durations
+($36$\,ns, $68$\,ns, $\approx 2.7\,\mu$s).
+
+\paragraph{Noise model.} We use Stim~\cite{stim} rotated surface-code memory circuits
+($d$ rounds, $Z$ basis) and attach to every operation the error rate of the device component it is
+mapped to: \texttt{DEPOLARIZE1} after $H$ (\,$\sqrt{X}$ error), \texttt{DEPOLARIZE2} after CX (CZ
+error of the mapped coupler), bit flips before measurement (readout error) and after reset
+(initialisation error), and Pauli-twirled amplitude and phase damping from $T_1,T_2$ on every
+qubit for the duration of each layer, including the $2.7\,\mu$s measurement layer for data
+qubits. All rates can be multiplied by a scale factor $\lambda$ to project to better hardware
+while keeping the real spatial and temporal structure; we report $\lambda\in\{1, 0.5, 0.25\}$.
+
+\paragraph{Synthetic patches.} A rotated surface code does not embed natively in heavy-hex
+connectivity. We therefore assign each code qubit a distinct physical qubit and each code
+coupling a distinct physical coupler, at random, and keep the assignment fixed across days, so
+every component carries the real history of its device counterpart. Components marked out of
+service (gate error 1.0) on any day are excluded, as a real layout would route around them;
+transient degradations are kept. At $d=7$ the circuit needs 168 couplings and the devices offer
+167 healthy couplers, so one coupler is reused. Spatial correlations of the physical layout are
+not represented; this is the main modelling assumption.
+
+\paragraph{Decoders and statistics.} For test day $t$ the truth is the snapshot of day $t$. We
+sample one batch of shots and decode it with PyMatching~\cite{pymatching} using priors from:
+the same day (\emph{oracle}); the latest snapshot at least $k\in\{1,3,7,14,30\}$ days older
+(\emph{stale}); the mean error rates over days $t-7,\dots,t-1$ (\emph{avg7}, no same-day data);
+and the median rate of each error type on day $t$ (\emph{uniform}). All detector error models
+share their structure and differ only in weights. Because every decoder sees the same shots, we
+report penalties as ratios of logical errors to the oracle's, with 95\% confidence intervals from
+a cluster bootstrap over (device, patch, day) units. Test days start 30 days into each history,
+every second snapshot is used, and four patches per device give 328 units per $(d,\lambda)$;
+shots per unit are $2\times10^4$, $5\times10^4$ and $2\times10^5$ for $\lambda=1, 0.5, 0.25$.
+
+\paragraph{Validation.} With uniform noise the generator reproduces the known threshold behaviour
+(curves for $d=3$--$11$ cross at $p\approx0.74$--$0.80\%$). Twelve automated tests check,
+among other things, that detector error models from different days have identical structure and
+that a decoder informed of an injected readout outlier beats the uniform decoder.
+
+\section{Results}
+\subsection{Calibration drift}
+Median readout errors are $1.5\%$, $1.0\%$ and $1.0\%$ and median CZ errors $0.27\%$,
+$0.26\%$ and $0.19\%$ for Marrakesh, Fez and Kingston. Day-to-day changes are large
+(Fig.~\ref{fig:drift}): for Marrakesh the rank correlation of readout errors with the previous
+day is only $0.59$, against about $0.8$ for the other two devices, and it decays slowly with lag.
+Readout errors above $20\%$ occur on $48\%$, $17\%$ and $9\%$ of the qubits at least once, usually
+for a few days, and on a typical day $4$--$9\%$ of Marrakesh's qubits are in such a state. The
+reported readout errors are multiples of $1/256$ or finer, consistent with estimates from a
+limited number of shots, so part of the day-to-day variation is likely estimation noise.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{fig_drift.png}
+\caption{Calibration drift on three IBM Heron processors. Left and centre: Spearman rank
+correlation between a component's error and its value $k$ snapshots earlier. Right: fraction of
+qubits with readout error $\ge 20\%$ on each day.}
+\label{fig:drift}
+\end{figure}
+
+\subsection{Staleness penalty}
+Table~\ref{tab:main} and Fig.~\ref{fig:stale} give the penalties at $\lambda=0.5$, where the code
+is below threshold (oracle logical error per $d$-round memory $1.3\times10^{-2}$,
+$8.2\times10^{-3}$, $3.4\times10^{-3}$ for $d=3,5,7$). Three observations hold at every scale.
+First, uniform priors are the worst option, costing $14\%$, $24\%$ and $41\%$ (the one exception
+is $d=3$ at $\lambda=1$, where they tie with 30-day-old priors at $1.13$). Second, a
+snapshot that is one day old already loses a large part of the benefit of calibration
+($9\%$, $15\%$, $27\%$); for $d\ge5$ the penalty grows somewhat up to a week and is then flat to 30 days, and
+for $d=3$ it is flat from the first day.
+Third, averaging the previous seven days is better than any single stale snapshot: the ratio of
+its errors to those of the one-day-old snapshot is $0.94$--$0.97$ with all nine confidence
+intervals below one.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{lccc}
+\toprule
+Decoder priors & $d=3$ & $d=5$ & $d=7$ \\
+\midrule
+Same day (oracle) & $1$ & $1$ & $1$ \\
+1 day old & $1.09\,[1.07,1.12]$ & $1.15\,[1.13,1.17]$ & $1.27\,[1.24,1.31]$ \\
+7 days old & $1.09\,[1.07,1.12]$ & $1.18\,[1.16,1.20]$ & $1.37\,[1.33,1.42]$ \\
+30 days old & $1.11\,[1.08,1.13]$ & $1.20\,[1.18,1.22]$ & $1.37\,[1.34,1.41]$ \\
+Uniform (median rates) & $1.14\,[1.12,1.16]$ & $1.24\,[1.23,1.26]$ & $1.41\,[1.38,1.44]$ \\
+7-day average & $1.06\,[1.04,1.07]$ & $1.12\,[1.10,1.13]$ & $1.22\,[1.19,1.24]$ \\
+\bottomrule
+\end{tabular}
+\caption{Logical error rate relative to same-day priors at noise scale $\lambda=0.5$, pooled over
+three devices, 12 patches and 328 test days, with 95\% cluster-bootstrap intervals.}
+\label{tab:main}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{fig_staleness.png}
+\caption{Left: penalty of priors from a single snapshot as a function of its age; dotted and
+dashed lines mark uniform priors and the seven-day average (same colours per distance). Right:
+the penalty grows with code distance. Error bars are 95\% cluster-bootstrap intervals.}
+\label{fig:stale}
+\end{figure}
+
+\paragraph{Distance scaling.} The penalties grow with $d$ and depend only weakly on $\lambda$,
+so prior quality acts on the error-suppression factor $\Lambda$. At $\lambda=0.5$,
+$\Lambda_{5/7}$ is $2.39$ with oracle priors, $2.16$ with one-day-old priors, $2.19$ with the
+seven-day average and $2.11$ with uniform priors; at $\lambda=0.25$ it is $5.02$, $4.55$,
+$4.64$ and $4.52$. Mismatched priors therefore cost about $10\%$ of $\Lambda$ per step of two in
+distance, and their relative cost compounds as codes grow.
+
+\subsection{Which drift matters}
+With priors fresh except for one error type taken from the previous day (snapshot truth,
+$\lambda=0.5$, two patches per device), the one-day penalty at $d=7$ splits as follows:
+readout and reset $+19.8\%$, coherence $+5.6\%$, CZ $+3.4\%$, and single-qubit gates $0\%$
+(Table~\ref{tab:abl}). The factors multiply to the total ($1.198\times1.056\times1.034\approx1.31$
+against $1.30$), so the effects are nearly independent, and readout drift accounts for about two
+thirds of the logarithmic penalty. Single-qubit gate errors ($\approx 0.02\%$) never change the
+matching.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{lcc}
+\toprule
+Stale component (1 day old) & $d=5$ & $d=7$ \\
+\midrule
+All components & $1.154\,[1.122,1.185]$ & $1.304\,[1.251,1.359]$ \\
+Readout and reset only & $1.106\,[1.077,1.136]$ & $1.198\,[1.155,1.246]$ \\
+Coherence ($T_1,T_2$) only & $1.025\,[1.017,1.034]$ & $1.056\,[1.041,1.073]$ \\
+CZ only & $1.016\,[1.011,1.021]$ & $1.034\,[1.025,1.045]$ \\
+Single-qubit gates only & $1.000$ & $1.000$ \\
+\bottomrule
+\end{tabular}
+\caption{Ablation: penalty relative to same-day priors when only one error type is one day old
+($\lambda=0.5$, 164 test days).}
+\label{tab:abl}
+\end{table}
+
+\subsection{Robustness and device dependence}
+\paragraph{Smoothed truth.} If part of the day-to-day change in the snapshots is estimation
+noise, treating each snapshot as the truth overstates the staleness penalty. Taking instead the
+mean of days $t-1,t,t+1$ as the truth, the one-day penalty falls to $5.7\%$ ($d=5$) and $11.3\%$
+($d=7$), and the seven-day average performs about as well ($5.1\%$, $9.7\%$), while uniform
+priors still cost $19.7\%$ and $30.2\%$. The value of calibration-aware priors is therefore robust;
+the size of the one-day staleness penalty lies between these two models of the truth.
+
+\paragraph{Devices.} At $d=7$, $\lambda=0.5$ the one-day penalty is $39\%$ on Marrakesh, $11\%$ on
+Fez and $16\%$ on Kingston, and the seven-day average improves on it mainly on Marrakesh
+($29\%$ against $39\%$); on the other two devices the two are equal within noise. Marrakesh is
+also the device with the most frequent readout degradations. With three devices we do not claim
+a quantitative relation, but the pattern agrees with the ablation.
+
+\section{Discussion and limitations}
+For decoders built from calibration data, the main practical conclusion is that readout-error
+priors should be refreshed every day, while coherence and two-qubit-gate priors are less
+sensitive over that timescale; and that, when only older calibrations are available, averaging
+several days is safer than using a single snapshot. A decoder that tracks readout errors online
+from the syndrome data~\cite{remm2025,dgr2023} would address the dominant term directly.
+
+The study has clear limits. The noise model is a calibration-derived Pauli model without
+leakage, crosstalk or correlated errors, and the surface code is placed on synthetic patches
+rather than a physical heavy-hex embedding, so absolute logical error rates are not predictions
+for these devices; the comparisons between decoders are what we report. The truth is itself a
+calibration snapshot, which the smoothed-truth check addresses only in part. Results cover
+three devices of one processor family over three months, distances up to 7, and an MWPM
+decoder; correlated or belief-propagation decoders may weigh priors differently. A hardware
+experiment that decodes the same syndrome data with priors of different ages would test these
+conclusions directly.
+
+\section*{Reproducibility}
+All code, the calibration snapshots, raw results and figure scripts are at
+\url{https://github.com/Kavya-Jain-coder/qec-calibrated}. The calibration download needs an IBM
+Quantum account but no QPU time; all other steps run on a laptop.
+
+\raggedright
+\begin{thebibliography}{99}\small\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}
+\bibitem{google2023} Google Quantum AI, Nature \textbf{614}, 676 (2023).
+\bibitem{google2025} Google Quantum AI and collaborators, Nature \textbf{638}, 920 (2025).
+\bibitem{hockings2025} E.~Hockings, A.~C.~Doherty and R.~Harper, ``Improving error suppression with noise-aware decoding,'' arXiv:2502.21044 (2025).
+\bibitem{sivak2024} V.~Sivak, M.~Newman and P.~Klimov, Phys.\ Rev.\ Lett.\ \textbf{133}, 150603 (2024).
+\bibitem{vezvaee2025} A.~Vezvaee \emph{et al.}, ``Surface code scaling on heavy-hex superconducting quantum processors,'' arXiv:2510.18847 (2025).
+\bibitem{klimov2018} P.~V.~Klimov \emph{et al.}, Phys.\ Rev.\ Lett.\ \textbf{121}, 090502 (2018).
+\bibitem{drift2026} ``Decoder model compatibility provides information beyond the logical gap under drifting and correlated quantum noise,'' arXiv:2609.29018 (2026).
+\bibitem{remm2025} A.~Remm \emph{et al.}, ``Experimentally informed decoding of stabilizer codes based on syndrome correlations,'' arXiv:2502.17722 (2025).
+\bibitem{dgr2023} H.~Wang \emph{et al.}, ``DGR: Tackling drifted and correlated noise in quantum error correction via decoding graph re-weighting,'' arXiv:2311.16214 (2023).
+\bibitem{niid2022} ``Correcting non-independent and non-identically distributed errors with surface codes,'' arXiv:2208.02191 (2022).
+\bibitem{recursive2022} ``Performance enhancement of surface codes via recursive MWPM decoding,'' arXiv:2212.11632 (2022).
+\bibitem{stim} C.~Gidney, Quantum \textbf{5}, 497 (2021).
+\bibitem{pymatching} O.~Higgott and C.~Gidney, ``Sparse Blossom: correcting a million errors per core second with minimum-weight matching,'' arXiv:2303.15933 (2023).
+\end{thebibliography}
+\end{document}
