@@ -123,3 +123,21 @@ print(json.dumps(out["avg7_over_stale1"], indent=0, default=lambda x: round(floa
 print("Lambda:", json.dumps(lam, default=lambda x: round(float(x), 3)))
 print("per-device d7 s0.5:", json.dumps(per_dev["d7_s0.5"], default=lambda x: round(float(x), 3)))
 print("drift:", json.dumps(out["drift"], default=lambda x: round(float(x), 4)))
+
+# ---------------------------------------------------------------- robustness + ablation table
+import csv as _csv
+from collections import defaultdict as _dd
+rob = _dd(lambda: _dd(dict))
+for r in _csv.DictReader((RES / "robustness.csv").open()):
+    rob[(r["experiment"], int(r["d"]))][(r["device"], r["patch"], r["day"])][r["decoder"]] = int(r["errors"])
+rng = np.random.default_rng(2)
+robust = {}
+for key, units_d in sorted(rob.items()):
+    units = list(units_d.values()); o = np.array([u["oracle"] for u in units])
+    b = rng.integers(0, len(units), (3000, len(units)))
+    for dec in [k for k in units[0] if k != "oracle"]:
+        x = np.array([u[dec] for u in units])
+        robust[f"{key[0]}_d{key[1]}_{dec}"] = (x.sum() / o.sum(), *np.percentile(x[b].sum(1) / o[b].sum(1), [2.5, 97.5]))
+s = json.loads((RES / "summary.json").read_text()); s["robustness"] = robust
+(RES / "summary.json").write_text(json.dumps(s, indent=1, default=float))
+print("robustness:", {k: round(v[0], 3) for k, v in robust.items()})
